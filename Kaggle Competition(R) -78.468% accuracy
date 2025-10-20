@@ -1,0 +1,479 @@
+Titanic_Gt <- read.csv("C:/Users/USER/Documents/R Programming/Titanic Competition/Data/train.csv")
+# Preview data, look for outliers to clean
+head(Titanic_Gt)  # Display the first 6 rows of the data
+view(Titanic_Gt)  # Open the dataset in a spreadsheet-like
+glimpse(Titanic_Gt)  # Show a compact summary with column names, data types, and first few values of each column
+summary(Titanic_Gt)  # Display statistical summary (min, max, mean, median, quartiles) for numeric columns and counts for categorical columns
+
+#Previewing data to clean
+nrow(Titanic_Gt); ncol(Titanic_Gt)  # Count and display the number of rows and columns
+map_df(Titanic_Gt, ~ sum(is.na(.)))  # Count the number of missing (NA) values in each column and return as a data frame
+map_df(Titanic_Gt, ~ n_distinct(.))  # Count the number of unique/distinct values in each column and return as a data frame
+map(Titanic_Gt, ~ head(unique(.), 10))  # Display the first 10 unique values from each column to identify data quality issues or unexpected values
+map_df(Titanic_Gt, ~ sum(. == "", na.rm = TRUE))  # Count empty strings across all columns
+names(Titanic_Gt)[map_lgl(Titanic_Gt, ~ any(. == "", na.rm = TRUE))]  # List column names that contain empty strings
+sum(duplicated(Titanic_Gt))  # Count how many duplicate rows exist (counts each duplicate once)
+
+#Nowcleaning the data, removing duplictes and empty strings
+Titanic_Gt_nDP <- distinct(Titanic_Gt)  # Remove duplicate rows, keeping only unique rows
+# Combined: remove NA or empty strings from specific columns
+Titanic_Clean <- Titanic_Gt_nDP %>%
+  filter(!is.na(Embarked) & Embarked != "",
+         !is.na(Sex) & Sex != "",
+         !is.na(Age) & Age != "") # Remove rows where these specific columns have NA or empty strings
+
+#Now I want to plot possible relationship
+# Calculate male:female ratio among survivors only
+# Create a detailed summary table
+survival_summary <- Titanic_Clean %>%  # Start with the cleaned Titanic dataset
+  group_by(Sex, Survived) %>%  # Group data by gender and survival status (creates 4 groups: male-died, male-survived, female-died, female-survived)
+  summarise(count = n(), .groups = "drop") %>%  # Count the number of people in each group, then ungroup the data
+  pivot_wider(names_from = Survived,  # Reshape data from long to wide format using Survived column
+              values_from = count,  # Use count values to fill the new columns
+              names_prefix = "Survived_") %>%  # Add "Survived_" prefix to new column names (creates Survived_0 and Survived_1)
+  mutate(
+    Total = Survived_0 + Survived_1,  # Calculate total passengers per gender by adding deaths and survivors
+    Survival_Rate = round(Survived_1 / Total * 100, 2),  # Calculate percentage of people who survived per gender, rounded to 2 decimal places
+    Death_Rate = round(Survived_0 / Total * 100, 2)  # Calculate percentage of people who died per gender, rounded to 2 decimal places
+  )
+
+#Visualize the ratio
+# Bar chart showing survival by gender
+ggplot(Titanic_Clean, aes(x = Sex, fill = factor(Survived))) +
+  geom_bar(position = "fill") +  # Stacked bar showing proportions
+  scale_fill_manual(values = c("0" = "red", "1" = "blue"),
+                    labels = c("Did Not Survive", "Survived")) +
+  scale_y_continuous(labels = scales::percent) +  # Convert to percentage labels
+  labs(title = "Survival Rate by Gender",
+       x = "Gender",
+       y = "Proportion",
+       fill = "Survival Status") +
+  theme_minimal()
+
+
+# First, let's see the total survivors per gender
+survivor_counts <- Titanic_Clean %>%
+  filter(Survived == 1) %>%  # Only survivors
+  count(Sex)  # Count survivors per gender
+
+print("Total Survivors:")
+print(survivor_counts)
+
+# Plot 1: Distribution of SURVIVORS by Age Group
+p1 <- Titanic_Clean %>%
+  filter(Survived == 1) %>%  # Only look at survivors
+  mutate(Age_Group = cut(Age, 
+                         breaks = c(0, 10, 20, 30, 40, 50, 60, 100),
+                         labels = c("0-10", "10-20", "20-30", "30-40", "40-50", "50-60", "60+"),
+                         include.lowest = TRUE)) %>%  # Create age bins
+  group_by(Sex, Age_Group) %>%
+  summarise(Count = n(), .groups = "drop") %>%  # Count survivors in each group
+  group_by(Sex) %>%
+  mutate(
+    Total_Gender = sum(Count),  # Total survivors per gender
+    Percentage = round(Count / Total_Gender * 100, 1)  # Percentage of gender's survivors
+  ) %>%
+  ggplot(aes(x = Age_Group, y = Count, fill = Sex)) +
+  geom_col(position = "dodge") +  # Side-by-side bars
+  geom_text(aes(label = paste0(Count, "\n(", Percentage, "%)")),  # Show count and percentage
+            position = position_dodge(width = 0.9), vjust = -0.3, size = 2.5) +
+  scale_fill_manual(values = c("female" = "pink", "male" = "lightblue")) +
+  labs(title = "Age Distribution of Survivors",
+       subtitle = "Percentages are within each gender's survivors",
+       x = "Age Group", y = "Number of Survivors", fill = "Gender") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+# Plot 2: Distribution of SURVIVORS by Passenger Class
+p2 <- Titanic_Clean %>%
+  filter(Survived == 1) %>%  # Only survivors
+  group_by(Sex, Pclass) %>%
+  summarise(Count = n(), .groups = "drop") %>%  # Count survivors per class
+  group_by(Sex) %>%
+  mutate(
+    Total_Gender = sum(Count),  # Total survivors per gender
+    Percentage = round(Count / Total_Gender * 100, 1)  # Percentage of gender's survivors
+  ) %>%
+  ggplot(aes(x = factor(Pclass), y = Count, fill = Sex)) +
+  geom_col(position = "dodge") +  # Side-by-side bars
+  geom_text(aes(label = paste0(Count, "\n(", Percentage, "%)")),  # Show count and percentage
+            position = position_dodge(width = 0.9), vjust = -0.3, size = 3) +
+  scale_fill_manual(values = c("female" = "pink", "male" = "lightblue")) +
+  labs(title = "Class Distribution of Survivors",
+       subtitle = "Percentages are within each gender's survivors",
+       x = "Passenger Class", y = "Number of Survivors", fill = "Gender") +
+  theme_minimal()
+
+# Plot 3: Distribution of SURVIVORS by Embarkation Point
+p3 <- Titanic_Clean %>%
+  filter(Survived == 1) %>%  # Only survivors
+  filter(!is.na(Embarked) & Embarked != "") %>%  # Remove missing embarkation
+  group_by(Sex, Embarked) %>%
+  summarise(Count = n(), .groups = "drop") %>%  # Count survivors per embarkation
+  group_by(Sex) %>%
+  mutate(
+    Total_Gender = sum(Count),  # Total survivors per gender
+    Percentage = round(Count / Total_Gender * 100, 1)  # Percentage of gender's survivors
+  ) %>%
+  ggplot(aes(x = Embarked, y = Count, fill = Sex)) +
+  geom_col(position = "dodge") +  # Side-by-side bars
+  geom_text(aes(label = paste0(Count, "\n(", Percentage, "%)")),  # Show count and percentage
+            position = position_dodge(width = 0.9), vjust = -0.3, size = 3) +
+  scale_fill_manual(values = c("female" = "pink", "male" = "lightblue")) +
+  labs(title = "Embarkation Distribution of Survivors",
+       subtitle = "C=Cherbourg, Q=Queenstown, S=Southampton",
+       x = "Embarked From", y = "Number of Survivors", fill = "Gender") +
+  theme_minimal()
+
+# Plot 4: Distribution of SURVIVORS by SibSp
+p4 <- Titanic_Clean %>%
+  filter(Survived == 1) %>%  # Only survivors
+  mutate(SibSp_Group = case_when(
+    SibSp == 0 ~ "0",
+    SibSp == 1 ~ "1",
+    SibSp == 2 ~ "2",
+    SibSp >= 3 ~ "3+"
+  )) %>%  # Group SibSp
+  group_by(Sex, SibSp_Group) %>%
+  summarise(Count = n(), .groups = "drop") %>%  # Count survivors
+  group_by(Sex) %>%
+  mutate(
+    Total_Gender = sum(Count),  # Total survivors per gender
+    Percentage = round(Count / Total_Gender * 100, 1)  # Percentage of gender's survivors
+  ) %>%
+  ggplot(aes(x = SibSp_Group, y = Count, fill = Sex)) +
+  geom_col(position = "dodge") +  # Side-by-side bars
+  geom_text(aes(label = paste0(Count, "\n(", Percentage, "%)")),  # Show count and percentage
+            position = position_dodge(width = 0.9), vjust = -0.3, size = 2.5) +
+  scale_fill_manual(values = c("female" = "pink", "male" = "lightblue")) +
+  labs(title = "Siblings/Spouses Distribution of Survivors",
+       x = "Number of Siblings/Spouses", y = "Number of Survivors", fill = "Gender") +
+  theme_minimal()
+
+# Plot 5: Distribution of SURVIVORS by Parch
+p5 <- Titanic_Clean %>%
+  filter(Survived == 1) %>%  # Only survivors
+  mutate(Parch_Group = case_when(
+    Parch == 0 ~ "0",
+    Parch == 1 ~ "1",
+    Parch == 2 ~ "2",
+    Parch >= 3 ~ "3+"
+  )) %>%  # Group Parch
+  group_by(Sex, Parch_Group) %>%
+  summarise(Count = n(), .groups = "drop") %>%  # Count survivors
+  group_by(Sex) %>%
+  mutate(
+    Total_Gender = sum(Count),  # Total survivors per gender
+    Percentage = round(Count / Total_Gender * 100, 1)  # Percentage of gender's survivors
+  ) %>%
+  ggplot(aes(x = Parch_Group, y = Count, fill = Sex)) +
+  geom_col(position = "dodge") +  # Side-by-side bars
+  geom_text(aes(label = paste0(Count, "\n(", Percentage, "%)")),  # Show count and percentage
+            position = position_dodge(width = 0.9), vjust = -0.3, size = 2.5) +
+  scale_fill_manual(values = c("female" = "pink", "male" = "lightblue")) +
+  labs(title = "Parents/Children Distribution of Survivors",
+       x = "Number of Parents/Children", y = "Number of Survivors", fill = "Gender") +
+  theme_minimal()
+
+# Plot 6: Distribution of SURVIVORS by Fare
+p6 <- Titanic_Clean %>%
+  filter(Survived == 1) %>%  # Only survivors
+  mutate(Fare_Group = cut(Fare,
+                          breaks = c(0, 10, 20, 50, 100, 600),
+                          labels = c("0-10", "10-20", "20-50", "50-100", "100+"),
+                          include.lowest = TRUE)) %>%  # Create fare bins
+  group_by(Sex, Fare_Group) %>%
+  summarise(Count = n(), .groups = "drop") %>%  # Count survivors
+  group_by(Sex) %>%
+  mutate(
+    Total_Gender = sum(Count),  # Total survivors per gender
+    Percentage = round(Count / Total_Gender * 100, 1)  # Percentage of gender's survivors
+  ) %>%
+  ggplot(aes(x = Fare_Group, y = Count, fill = Sex)) +
+  geom_col(position = "dodge") +  # Side-by-side bars
+  geom_text(aes(label = paste0(Count, "\n(", Percentage, "%)")),  # Show count and percentage
+            position = position_dodge(width = 0.9), vjust = -0.3, size = 2.5) +
+  scale_fill_manual(values = c("female" = "pink", "male" = "lightblue")) +
+  labs(title = "Fare Distribution of Survivors",
+       x = "Fare Range (£)", y = "Number of Survivors", fill = "Gender") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+# Combine all plots
+grid.arrange(p1, p2, p3, p4, p5, p6, ncol = 2,
+             top = "Distribution of Survivors by Gender Across All Variables\n(Each gender's percentages sum to 100% separately)")
+
+#A table showing the plot bassically
+# Create detailed tables showing distribution
+survivor_distribution <- Titanic_Clean %>%
+  filter(Survived == 1) %>%  # Only survivors
+  mutate(
+    Age_Group = cut(Age, breaks = c(0, 10, 20, 30, 40, 50, 60, 100),
+                    labels = c("0-10", "10-20", "20-30", "30-40", "40-50", "50-60", "60+")),
+    Fare_Group = cut(Fare, breaks = c(0, 10, 20, 50, 100, 600),
+                     labels = c("0-10", "10-20", "20-50", "50-100", "100+"))
+  )
+
+# Age Group Distribution
+age_dist <- survivor_distribution %>%
+  group_by(Sex, Age_Group) %>%
+  summarise(Count = n(), .groups = "drop") %>%
+  group_by(Sex) %>%
+  mutate(
+    Total = sum(Count),  # Total survivors per gender
+    Percentage = round(Count / Total * 100, 1)  # Percentage within gender
+  )
+
+print("Age Group Distribution of Survivors:")
+print(age_dist)
+
+# Class Distribution
+class_dist <- survivor_distribution %>%
+  group_by(Sex, Pclass) %>%
+  summarise(Count = n(), .groups = "drop") %>%
+  group_by(Sex) %>%
+  mutate(
+    Total = sum(Count),  # Total survivors per gender
+    Percentage = round(Count / Total * 100, 1)  # Percentage within gender
+  )
+
+print("\nClass Distribution of Survivors:")
+print(class_dist)
+
+# Embarkation Distribution
+embark_dist <- survivor_distribution %>%
+  filter(!is.na(Embarked) & Embarked != "") %>%
+  group_by(Sex, Embarked) %>%
+  summarise(Count = n(), .groups = "drop") %>%
+  group_by(Sex) %>%
+  mutate(
+    Total = sum(Count),  # Total survivors per gender
+    Percentage = round(Count / Total * 100, 1)  # Percentage within gender
+  )
+
+print("\nEmbarkation Distribution of Survivors:")
+print(embark_dist)
+
+# Load the training data (this is your current Titanic_Clean data)
+train_raw <- Titanic_Clean  # Your cleaned training data
+
+# Load the separate test data
+test_raw <- read.csv("C:/Users/USER/Documents/R Programming/Titanic Competition/Data/test.csv")
+
+
+#CLEAN TRAINING DATA
+Titanic_Clean <- Titanic_Gt %>%
+  distinct() %>%
+  filter(!is.na(Sex), !is.na(Embarked)) %>%
+  mutate(Embarked = ifelse(Embarked == "", "S", Embarked))
+
+#TITLE EXTRACTION
+Titanic_Clean$Title <- sub(".*, (.*?)\\..*", "\\1", Titanic_Clean$Name)
+test_raw$Title <- sub(".*, (.*?)\\..*", "\\1", test_raw$Name)
+
+# Group rare titles
+Titanic_Clean$Title <- gsub("Mlle|Ms", "Miss", Titanic_Clean$Title)
+Titanic_Clean$Title <- gsub("Mme", "Mrs", Titanic_Clean$Title)
+rare_titles <- c("Dr", "Rev", "Col", "Major", "Capt", "Countess", "Don", "Jonkheer", "Lady", "Sir")
+Titanic_Clean$Title[Titanic_Clean$Title %in% rare_titles] <- "Rare"
+test_raw$Title[test_raw$Title %in% rare_titles] <- "Rare"
+
+#AGE BASED ON TITLE MEDIANS
+age_by_title <- Titanic_Clean %>%
+  group_by(Title) %>%
+  summarise(MedianAge = median(Age, na.rm = TRUE))
+
+Titanic_Clean <- Titanic_Clean %>%
+  left_join(age_by_title, by = "Title") %>%
+  mutate(Age = ifelse(is.na(Age), MedianAge, Age)) %>%
+  select(-MedianAge)
+
+test_raw <- test_raw %>%
+  left_join(age_by_title, by = "Title") %>%
+  mutate(Age = ifelse(is.na(Age), MedianAge, Age),
+         Embarked = ifelse(is.na(Embarked) | Embarked == "", "S", Embarked),
+         Fare = ifelse(is.na(Fare), median(Fare, na.rm = TRUE), Fare)) %>%
+  select(-MedianAge)
+
+#NEW FEATURES
+Titanic_Clean <- Titanic_Clean %>%
+  mutate(
+    FamilySize = SibSp + Parch + 1,
+    IsAlone = ifelse(FamilySize == 1, 1, 0),
+    FarePerPerson = Fare / FamilySize,
+    AgeClass = Age * Pclass
+  )
+
+test_raw <- test_raw %>%
+  mutate(
+    FamilySize = SibSp + Parch + 1,
+    IsAlone = ifelse(FamilySize == 1, 1, 0),
+    FarePerPerson = Fare / FamilySize,
+    AgeClass = Age * Pclass
+  )
+
+# Factor conversion
+Titanic_Clean <- Titanic_Clean %>%
+  mutate(
+    Survived = factor(Survived, levels = c(0, 1), labels = c("No", "Yes")),
+    Pclass = factor(Pclass),
+    Sex = factor(Sex),
+    Embarked = factor(Embarked),
+    Title = factor(Title)
+  )
+
+test_raw <- test_raw %>%
+  mutate(
+    Pclass = factor(Pclass, levels = levels(Titanic_Clean$Pclass)),
+    Sex = factor(Sex, levels = levels(Titanic_Clean$Sex)),
+    Embarked = factor(Embarked, levels = levels(Titanic_Clean$Embarked)),
+    Title = factor(Title, levels = levels(Titanic_Clean$Title))
+  )
+
+train_data <- Titanic_Clean %>%
+  select(Survived, Pclass, Sex, Age, Fare, FamilySize, IsAlone, FarePerPerson, AgeClass, Title, Embarked)
+
+test_data <- test_raw %>%
+  select(Pclass, Sex, Age, Fare, FamilySize, IsAlone, FarePerPerson, AgeClass, Title, Embarked)
+
+# Fix missing titles first
+train_data <- train_data %>%
+  mutate(Title = ifelse(is.na(Title) | Title == "", "Miss", Title))
+
+test_data <- test_data %>%
+  mutate(Title = ifelse(is.na(Title) | Title == "", "Miss", Title))
+
+# Prepare TRAINING data with all relevant features
+train_data <- Titanic_Clean %>%
+  mutate(
+    # Create age groups based on your observations
+    Age_Group = cut(Age, 
+                    breaks = c(0, 20, 40, 60, 80, 100),
+                    labels = c("0-20", "20-40", "40-60", "60-80", "80-100"),
+                    include.lowest = TRUE),  # Create age bins
+    
+    # Create binary feature for having siblings/spouses
+    Has_SibSp = ifelse(SibSp > 0, "Yes", "No"),  # Yes if SibSp > 0, otherwise No
+    
+    # Create binary feature for having parents/children
+    Has_Parch = ifelse(Parch > 0, "Yes", "No"),  # Yes if Parch > 0, otherwise No
+    
+    # Ensure factors are properly formatted
+    Sex = factor(Sex),  # Convert Sex to factor
+    Pclass = factor(Pclass),  # Convert Pclass to factor
+    Embarked = factor(Embarked),  # Convert Embarked to factor
+    Survived = factor(Survived, levels = c(0, 1), labels = c("No", "Yes"))  # Convert Survived to factor with labels
+  ) %>%
+  select(Survived, Sex, Age_Group, Pclass, Embarked, Has_SibSp, Has_Parch, Fare) %>%  # Select only relevant features
+  drop_na()  # Remove rows with missing values
+
+# Handle missing values in test data
+# Then handle other NAs automatically
+
+#Model preparation
+# Select features for model training
+train_data <- Titanic_Clean %>%
+  select(Survived, Pclass, Sex, Age, Fare, FamilySize, IsAlone, FarePerPerson, AgeClass, Title, Embarked)
+
+test_data <- test_raw %>%
+  select(Pclass, Sex, Age, Fare, FamilySize, IsAlone, FarePerPerson, AgeClass, Title, Embarked)
+
+# Scale numeric features
+num_features <- c("Age", "Fare", "FarePerPerson", "AgeClass")
+train_data[num_features] <- scale(train_data[num_features])
+test_data[num_features] <- scale(test_data[num_features])
+train_data <- train_data %>%
+  mutate(across(
+    where(is.numeric),
+    ~ ifelse(is.na(.), median(., na.rm = TRUE), .)
+  )) %>%
+  mutate(across(
+    where(is.factor),
+    ~ forcats::fct_explicit_na(.)
+  ))
+
+test_data <- test_data %>%
+  mutate(across(
+    where(is.numeric),
+    ~ ifelse(is.na(.), median(., na.rm = TRUE), .)
+  )) %>%
+  mutate(across(
+    where(is.factor),
+    ~ forcats::fct_explicit_na(.)
+  ))
+# Handle missing values automatically for all columns
+test_data <- test_data %>%
+  mutate(across(
+    where(is.numeric),
+    ~ ifelse(is.na(.), median(., na.rm = TRUE), .)  # Replace NA numeric with median
+  )) %>%
+  mutate(across(
+    where(is.factor),
+    ~ forcats::fct_explicit_na(.)  # Convert NA in factors to "Missing"
+  )) %>%
+  mutate(across(
+    where(is.factor),
+    ~ fct_lump_min(., min = 1)  # Ensures rare unseen levels are grouped
+  ))
+
+#MODEL TRAINING – RF
+train_data <- train_data %>%
+  mutate(
+    Title = ifelse(is.na(Title) | Title == "", "Miss", Title)
+  )
+
+test_data <- test_data %>%
+  mutate(
+    Title = ifelse(is.na(Title) | Title == "", "Miss", Title)
+  )
+# Ensure Title exists and is factor in both datasets
+train_data$Title <- as.factor(train_data$Title)
+test_data$Title  <- as.factor(test_data$Title)
+
+# Align factor levels between training and test sets
+test_data$Title <- factor(test_data$Title, levels = levels(train_data$Title))
+
+set.seed(42)
+rf_model <- train(
+  Survived ~ .,
+  data = train_data,
+  method = "rf",
+  trControl = trainControl(
+    method = "cv",
+    number = 5,
+    classProbs = TRUE,
+    summaryFunction = twoClassSummary,
+    savePredictions = "final"
+  ),
+  metric = "ROC",
+  ntree = 500,
+  importance = TRUE
+)
+
+print(rf_model)
+
+# MODEL EVALUATION
+# Confusion Matrix on CV predictions
+rf_cv_pred <- rf_model$pred %>% filter(mtry == rf_model$bestTune$mtry)
+rf_cv_cm <- confusionMatrix(rf_cv_pred$pred, rf_cv_pred$obs, positive = "Yes")
+print("\nRandom Forest Confusion Matrix (Cross-Validation):")
+print(rf_cv_cm)
+
+# ROC & AUC
+rf_roc <- roc(rf_cv_pred$obs, rf_cv_pred$Yes)
+cat("\nRandom Forest AUC:", round(auc(rf_roc), 4), "\n")
+
+#PREDICTION ON TEST DATA
+rf_test_pred <- predict(rf_model, newdata = test_data)
+rf_test_prob <- predict(rf_model, newdata = test_data, type = "prob")
+
+submission_rf <- data.frame(
+  PassengerId = test_raw$PassengerId,
+  Survived = ifelse(rf_test_pred == "Yes", 1, 0)
+)
+
+write.csv(submission_rf,
+          "C:/Users/USER/Documents/R Programming/Titanic Competition/submission_rf.csv",
+          row.names = FALSE)
+
+cat("\n Submission file created successfully!\n")
